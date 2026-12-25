@@ -107,8 +107,8 @@ SpoolLink. (The ACE flow above is the exception: it adds the tag's UID to
 Writing from the pop-up works on the author's U1, both on the built-in readers and
 in an ACE 2 Pro through multiACE 2.00. For your first write, use a spare tag, and
 `RFID_DUMP CHANNEL=0` first to see what the reader sees. `RFID_WRITE_TEST` writes
-one page and puts the original bytes back. The reader hook and writer come from the
-paxx-spool-tags proof of concept.
+one page and puts the original bytes back. The reader hook and writer come from
+[paxx-spool-tags](https://github.com/bmelton/paxx-spool-tags).
 
 A write on a head is immediate. In an ACE slot it takes a minute or so: multiACE
 turns the spool 20 mm at a time until the tag is in front of the reader, for up to
@@ -131,7 +131,9 @@ in a browser; there is no browser test in the repo.
 
 GPL-3.0. `spool_tags_writer.py` is LayerLab's Spool Tags Writer
 (https://layerlab.store/pages/spool-tags), and `paxx_ntag_hooks.py` adapts it to
-the Extended Firmware's reader; both come from the paxx-spool-tags project, which
-says LayerLab's code is used and adapted with the author's permission. Ask both
-before sending this upstream. The reader and SpoolLink are @paxx12's. Unofficial:
+the Extended Firmware's reader. Both files come unchanged from
+[paxx-spool-tags](https://github.com/bmelton/paxx-spool-tags) by
+[bmelton](https://github.com/bmelton), who brought LayerLab's work to the Extended
+Firmware, with LayerLab's permission. Ask both before sending this
+upstream. The reader and SpoolLink are @paxx12's. Unofficial:
 not made by LayerLab, Paxx, Bespok3d or Snapmaker.

@@ -204,7 +204,10 @@ periodically; see the release notes for the commit each build is based on.
 All of the base firmware is the work of
 [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware)
 and its contributors, built on Snapmaker's U1 Klipper. The virtual toolheads
-mod is by [rando-calrissian](https://github.com/rando-calrissian). Everything
+mod is by [rando-calrissian](https://github.com/rando-calrissian). The spool tags
+mod builds on [paxx-spool-tags](https://github.com/bmelton/paxx-spool-tags) by
+bmelton, which adapts [LayerLab's Spool Tags Writer](https://layerlab.store/pages/spool-tags)
+to this firmware. Everything
 here is under the same license as upstream, GPL-3.0; see [LICENSE](LICENSE).
 The original strain relief cuff model is by [BasicallyBen]https://www.printables.com/@BasicallyBen_4736355
 and under a Creative Commons 4.0 Attribution Non-Commerical License.
