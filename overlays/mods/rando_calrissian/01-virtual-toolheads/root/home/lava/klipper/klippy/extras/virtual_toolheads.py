@@ -3804,7 +3804,7 @@ class VirtualToolheads:
                                                None)
             results = getattr(stock, 'last_xyz_result', None) or {}
             raws = {}       # slot -> raw measurement of this calibration
-            changed = False
+            new = changed = False
             for i, ex in enumerate(self._slots()):
                 bp = getattr(ex, 'base_position', None)
                 if bp is None or len(bp) < 3:
@@ -3813,17 +3813,20 @@ class VirtualToolheads:
                 res = results.get(ex.name)
                 if res is not None and len(res) >= 3 and \
                         all(abs(a - float(b)) <= POS_TOL
-                            for a, b in zip(pos, res)) and \
-                        tuple(res[:3]) != self._seen_results.get(ex.name):
+                            for a, b in zip(pos, res)):
+                    # Every save writes the raw values of the whole session
+                    # again, so all of them are needed to keep the frame.
                     raws[i] = pos
-                    self._seen_results[ex.name] = tuple(res[:3])
+                    if tuple(res[:3]) != self._seen_results.get(ex.name):
+                        new = True
+                        self._seen_results[ex.name] = tuple(res[:3])
                     continue
                 th_id = st.toolhead_in_slot(i)
                 if st.record_calibration(th_id, pos, i):
                     changed = True
                     logging.info("virtual_toolheads: recorded calibration "
                                  "for %s (slot %d)", st.label(th_id), i)
-            if raws:
+            if new:
                 self._record_session(raws)
                 changed = True
             if changed:

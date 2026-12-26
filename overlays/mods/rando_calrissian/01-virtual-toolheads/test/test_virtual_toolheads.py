@@ -4216,6 +4216,23 @@ class RelativeToT0Tests(unittest.TestCase):
         self.assertAlmostEqual(self.stored(1)[2], BP[1][2] + 0.04, places=6)
         self.assertIn("T0 was not measured", " ".join(notes))
 
+    def test_saving_a_session_again_keeps_it_tied_to_t0(self):
+        # The stock code saves once all four are measured, and again after
+        # every further probe or SAVE_RESULT, each time with all raw values.
+        raws = {"T%d" % i: self.shifted(i, 0.05) for i in range(4)}
+        self.session(**raws)
+        raws["T3"] = self.shifted(3, 0.05 + 0.02)       # T3 probed again
+        notes = self.session(**raws)
+        self.session(**raws)                            # nothing new
+        self.assertNotIn("T0 was not measured", " ".join(notes))
+        for slot, dz in ((0, 0.), (1, 0.), (2, 0.), (3, 0.02)):
+            self.assertAlmostEqual(self.stored(slot)[2], BP[slot][2] + dz,
+                                   places=6)
+            self.assertAlmostEqual(self.exts[slot].base_position[2],
+                                   BP[slot][2] + dz, places=6)
+            self.assertFalse(self.st.frame_stale(
+                self.st.toolhead_in_slot(slot)))
+
     def test_t0_alone_does_not_change_anything_stored(self):
         notes = self.session(T0=self.shifted(0, 0.05))
         self.assertAlmostEqual(self.stored(0)[2], BP[0][2], places=6)
