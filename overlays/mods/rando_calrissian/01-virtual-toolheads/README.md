@@ -68,9 +68,10 @@ format, reflecting the toolheads currently loaded.
   the stock `_EXTRUDER_OFFSET_ACTION_PRESTART` macro, for the selected
   toolheads only, with dialogs for the manual steps (wipe the nozzle, remove
   the plate). While it runs, stock calibration commands from *other* clients
-  are rejected: the stock touchscreen app follows the calibration state and
+  are answered without being run: the stock touchscreen app follows the calibration state and
   continues its own flow, and its queued commands would otherwise swap
-  toolheads mid-wizard. The guard stays up 20 s after the wizard ends and can
+  toolheads mid-wizard. An error would pop up on the touchscreen, so only
+  starting or cancelling a calibration from another client gets one. The guard stays up 20 s after the wizard ends and can
   be disabled with `guard_calibration: False`.
 
 ## Stock internals this depends on

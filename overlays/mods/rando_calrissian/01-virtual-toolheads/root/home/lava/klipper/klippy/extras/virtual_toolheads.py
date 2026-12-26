@@ -5217,7 +5217,7 @@ class Calibrator:
                       "EXIT")
     PID_START_MAX = 50  # C: PID tuning starts from a cold (ambient) nozzle  # noqa
     START_GRACE = 180   # s: a wizard that never reached the stock state
-    GUARD_TAIL = 20     # s: keep rejecting stragglers after the wizard ends
+    GUARD_TAIL = 20     # s: keep ignoring stragglers after the wizard ends
 
     STAGES = ('pid', 'flow', 'ofs')    # order the stages run in
 
@@ -5225,7 +5225,7 @@ class Calibrator:
         self.vt = vt
         # While the wizard runs, stock calibration commands sent by other
         # clients (the touchscreen app follows the stock calibration state
-        # and continues its own flow) are rejected.
+        # and continues its own flow) are not run.
         self._on = False
         self._entered = False
         self._on_since = 0.
@@ -5319,17 +5319,25 @@ class Calibrator:
                               "not found)"
 
     def _make_guard(self, name, old):
+        short = name.replace("EXTRUDER_OFFSET_ACTION_", "")
+
         def guarded(gcmd):
             if self._internal == 0 and self.active():
                 if len(self.rejected) < 50:
                     self.rejected.append(name)
-                logging.warning("virtual_toolheads: rejected %s %s while the "
-                                "calibration wizard is running", name,
-                                dict(getattr(gcmd, 'params', {})))
-                raise gcmd.error(
-                    "%s rejected: the virtual toolheads calibration wizard "
-                    "is running (or has just finished). Finish or abort it "
-                    "from its dialog (VT_CAL PAGE=abort)." % name)
+                logging.info("virtual_toolheads: ignored %s %s while the "
+                             "calibration wizard is running", name,
+                             dict(getattr(gcmd, 'params', {})))
+                # The touchscreen follows calibration_step, not the replies,
+                # so its follow-up commands are answered as done: an error
+                # would only pop up there.  Starting or cancelling is
+                # someone pressing a button, who has to know it did nothing.
+                if short == "PRESTART" or (short == "EXIT" and self._on):
+                    raise gcmd.error(
+                        "A Virtual Toolheads calibration is running or has "
+                        "just finished. Finish or abort it from its dialog "
+                        "(VT_CAL PAGE=abort).")
+                return
             result = old(gcmd)
             if name.endswith("PROBE_CALIBRATE"):
                 self._log_offset_run(gcmd)

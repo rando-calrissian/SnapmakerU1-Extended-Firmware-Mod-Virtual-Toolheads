@@ -2102,7 +2102,7 @@ class CalibrationTests(unittest.TestCase):
         """What the touchscreen app sent right after homing finished."""
         p.gcode.run_line("EXTRUDER_OFFSET_ACTION_HEAT TOOL_ID=T0")
 
-    def test_foreign_commands_are_rejected_while_wizard_runs(self):
+    def test_foreign_commands_are_ignored_while_wizard_runs(self):
         p, exts, mod, stock = self.boot(invalid=("B",))
         self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")       # wizard active, at wipe dialog
         calls_before = list(stock.calls)
@@ -2110,11 +2110,14 @@ class CalibrationTests(unittest.TestCase):
                      "EXTRUDER_OFFSET_ACTION_AUTO_CLEAN TOOL_ID=T0",
                      "EXTRUDER_OFFSET_ACTION_PREHEAT",
                      "EXTRUDER_OFFSET_ACTION_PROBE_CALIBRATE TOOL_ID=T0",
-                     "EXTRUDER_OFFSET_ACTION_SAVE_RESULT FORCE_SAVE=1",
+                     "EXTRUDER_OFFSET_ACTION_SAVE_RESULT FORCE_SAVE=1"):
+            p.gcode.run_line(line)      # no error: it would pop up on the screen
+        # a person pressing start or cancel is told that it did nothing
+        for line in ("EXTRUDER_OFFSET_ACTION_PRESTART",
                      "EXTRUDER_OFFSET_ACTION_EXIT"):
             with self.assertRaises(GCodeError, msg=line) as cm:
                 p.gcode.run_line(line)
-            self.assertIn("calibration wizard is running", str(cm.exception))
+            self.assertIn("calibration is running", str(cm.exception))
         # nothing reached the stock handlers, and the wizard is unharmed
         self.assertEqual(stock.calls, calls_before)
         self.assertEqual(stock.main_state, "XYZ_OFFSET_CALIBRATE")
@@ -2125,8 +2128,7 @@ class CalibrationTests(unittest.TestCase):
         p, exts, mod, stock = self.boot(invalid=("B",))
         self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
         for _ in range(2):
-            with self.assertRaises(GCodeError):
-                self.screen_heat_t0(p)
+            self.screen_heat_t0(p)
         self.click(p, "VT_CAL PAGE=cool SEL=1 I=0")
         lines = self.click(p, "VT_CAL PAGE=detect SEL=1")
         text = "\n".join(lines)
@@ -2152,8 +2154,9 @@ class CalibrationTests(unittest.TestCase):
         stock.calls.clear()
         stock.main_state = "IDLE"
         self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
-        with self.assertRaises(GCodeError):
-            self.screen_heat_t0(p)
+        calls = list(stock.calls)
+        self.screen_heat_t0(p)
+        self.assertEqual(stock.calls, calls)
         self.click(p, "VT_CAL PAGE=abort")
         mod.calibrator._tail_until = 0
         stock.main_state = "XYZ_OFFSET_CALIBRATE"
@@ -2162,8 +2165,9 @@ class CalibrationTests(unittest.TestCase):
     def test_guard_expires_when_stock_state_ends(self):
         p, exts, mod, stock = self.boot(invalid=("B",))
         self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
-        with self.assertRaises(GCodeError):
-            self.screen_heat_t0(p)
+        calls = list(stock.calls)
+        self.screen_heat_t0(p)
+        self.assertEqual(stock.calls, calls)
         stock.main_state = "IDLE"                      # exited some other way
         self.assertFalse(mod.calibrator.active())
         stock.main_state = "XYZ_OFFSET_CALIBRATE"      # a new, foreign calibration
@@ -2225,7 +2229,7 @@ class CalibrationTests(unittest.TestCase):
         self.screen_heat_t0(p)                         # stock behaviour untouched
         self.assertEqual(stock.tools_for("HEAT"), ["T0"])
 
-    def test_stragglers_queued_during_the_wizard_are_rejected_after_it_ends(self):
+    def test_stragglers_queued_during_the_wizard_are_ignored_after_it_ends(self):
         # The screen sent these while the wizard's long command was running;
         # they execute the moment it returns, i.e. after our EXIT.
         p, exts, mod, stock = self.boot(invalid=("B",))
@@ -2237,9 +2241,9 @@ class CalibrationTests(unittest.TestCase):
         for line in ("EXTRUDER_OFFSET_ACTION_PROBE_CALIBRATE TOOL_ID=T2",
                      "EXTRUDER_OFFSET_ACTION_DETECT_PLATE PRESENCE=0",  # no state check
                      "EXTRUDER_OFFSET_ACTION_PREHEAT",                  # no state check
-                     "EXTRUDER_OFFSET_ACTION_SAVE_RESULT"):             # no state check
-            with self.assertRaises(GCodeError, msg=line):
-                p.gcode.run_line(line)
+                     "EXTRUDER_OFFSET_ACTION_SAVE_RESULT",              # no state check
+                     "EXTRUDER_OFFSET_ACTION_EXIT"):
+            p.gcode.run_line(line)
         self.assertEqual(stock.calls, calls)
         # once the grace window is over the stock commands work again
         mod.calibrator._tail_until = 0
@@ -2573,8 +2577,7 @@ class TraceTests(unittest.TestCase):
                         text.index("dialog: Wipe the nozzle"))
         # a later command shows up after the dialog -- this is the evidence
         # needed to see who issues a stray T0
-        with self.assertRaises(GCodeError):            # the guard rejects it...
-            g.run_line("EXTRUDER_OFFSET_ACTION_PREHEAT")
+        g.run_line("EXTRUDER_OFFSET_ACTION_PREHEAT")   # the guard ignores it...
         last = self.dump(1)                            # ...but the trace saw it
         self.assertIn("EXTRUDER_OFFSET_ACTION_PREHEAT", last)
         self.assertIn("run ", last)
@@ -3613,7 +3616,7 @@ class PidWizardTests(unittest.TestCase):
         self.click("VT_CAL PAGE=prep SEL=1 OFS=1 PID=1 PT=210")     # failure dialog
         with self.assertRaises(GCodeError) as cm:
             self.p.gcode.run_line("EXTRUDER_OFFSET_ACTION_PRESTART")
-        self.assertIn("rejected", str(cm.exception))
+        self.assertIn("calibration is running", str(cm.exception))
         self.assertEqual(self.stock.calls, [])
 
     def test_console_entry_with_pid_options(self):

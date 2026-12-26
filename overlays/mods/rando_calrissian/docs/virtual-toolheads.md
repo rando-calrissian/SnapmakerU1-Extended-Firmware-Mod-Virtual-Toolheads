@@ -147,8 +147,9 @@ Console: `VT_CALIBRATE [TOOLHEADS=A,B] [OFS=0|1] [PID=0|1] [PID_TEMP=210]
 `TOOLHEADS` also turns the offset stage on unless `OFS=0`.
 
 While the wizard runs, stock calibration commands from other clients, such as
-the touchscreen app, are rejected, because they would swap toolheads in the
-middle of the procedure. The stock touchscreen may show a warning. The
+the touchscreen app, are ignored, because they would swap toolheads in the
+middle of the procedure. Starting or cancelling a calibration on the
+touchscreen shows an error there instead. The
 protection ends about 20 seconds after the wizard finishes.
 
 **Dialogs during a calibration.** Fluidd closes a dialog when you click outside
@@ -422,7 +423,7 @@ buttons there.
 - The calibration wizard moves toolheads and heats nozzles, using the stock
   calibration commands. PID calibration runs the stock `PID_CALIBRATE`, which
   heats each nozzle repeatedly around the chosen temperature.
-- Stock calibration commands from other clients are rejected while the wizard
+- Stock calibration commands from other clients are ignored while the wizard
   runs, including cancelling from the touchscreen; use *Abort calibration* in
   the dialog (or `VT_CAL PAGE=abort`).
 
