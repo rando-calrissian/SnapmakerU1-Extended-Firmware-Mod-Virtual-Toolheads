@@ -129,8 +129,10 @@ guard, and the trace.
 - [ ] Stock touchscreen during the wizard: warning shown, no tool swap; works
       normally about 20 s after the wizard ends
 - [ ] Disable the toggle: stock behaviour with the current layout
-- [ ] **The central assumption:** one toolhead calibrated in two different slots;
-      difference between the two `base_position` values: ______ mm
+- [x] **The central assumption:** three toolheads calibrated in two different
+      slots each (T1 to T3): the offsets relative to T0 differ by at most
+      0.007 / 0.009 / 0.013 mm (X / Y / Z), less than repeated calibrations
+      without moving anything (0.008 / 0.013 / 0.024 mm)
 - [ ] Other UIs (Mainsail / HelixScreen), if tested: ______
 
 ## Known limitations
@@ -138,9 +140,9 @@ guard, and the trace.
 * The firmware cannot detect which kind of slot a toolhead fits; the side is
   set when the toolhead is added (`VT_ADD SIDE=`, default right) or with
   `VT_SET_SIDE`.
-* Assumes calibration is a property of the toolhead, not the slot (see the
-  checklist item above); the slot of each result is recorded so it can be
-  checked.
+* Assumes calibration is a property of the toolhead, not the slot. This was
+  tested on one printer only (see the checklist item above); the slot of each
+  result is recorded so it can be checked on others.
 * PID tuning is per toolhead, but pressure advance etc. stay slot-bound.
 * The guard covers `EXTRUDER_OFFSET_ACTION_*` commands only.
 * Dialogs have no text input; rename with `VT_RENAME`.

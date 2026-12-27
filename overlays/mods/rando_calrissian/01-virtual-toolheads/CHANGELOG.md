@@ -4,6 +4,26 @@ Release versions of the virtual toolheads mod (`VERSION` in
 `virtual_toolheads.py`). The store file has its own `schema_version`, which
 only changes when the file format does.
 
+## [Unreleased]
+
+- **The calibration shows on the touchscreen.** A popup says what the printer is
+  doing, and where the wizard waits for you (wipe the nozzle, remove the build
+  plate, a failed step) it has *Continue* and *Stop*, so a calibration can be
+  run without going back to Fluidd. Either one can answer. The buttons of the
+  stock nozzle clumping popup are now labelled the same way, and its line with
+  the support address is gone. Our popups show no error code; real errors do.
+  Where the wizard waits for you, a picture shows what to do, and when a step
+  fails the popup says why.
+  `touchscreen_popups: False` turns this off.
+- **Restart from the touchscreen after a swap.** Unplugging a toolhead now shows a
+  popup whose *Continue* restarts the firmware, instead of the stock error. A
+  message after the restart says that all toolheads are connected.
+- **No more touchscreen errors during a calibration.** Commands the touchscreen
+  sends by itself are ignored quietly.
+- **Offsets stay tied to T0 when a calibration is saved again.** Repeated probes
+  (`VT_CALIBRATION_LOOPS`) could store offsets that were not relative to T0 and
+  report that T0 was not measured.
+
 ## [0.8]
 
 - **Calibration at the filament's own settings.** For a filament in Spoolman,

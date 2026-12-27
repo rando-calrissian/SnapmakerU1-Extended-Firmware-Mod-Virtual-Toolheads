@@ -168,6 +168,29 @@ it or press Esc. The wizard therefore treats its screens in two ways:
   being shown is therefore ignored and the dialog is shown again. Other dialogs (menus,
   forms, results) are closed normally when dismissed.
 
+**On the touchscreen.** The printer's own screen shows a popup for each step.
+Where the wizard waits for you, the popup has *Continue* (the same as *Done*,
+*Continue* or *Retry* in Fluidd) and *Stop*, which asks if you are sure and then
+cancels the calibration. You
+can answer on either screen; the first answer counts. The other popups only have
+an *OK* button that closes them, so a step that is already running cannot be
+stopped from the touchscreen. When a step fails, the popup says what to do about
+it, for example that the build plate is still on the bed. Choosing the toolheads, skipping a stage and the
+results stay in Fluidd. The popups are in English. The
+buttons of the printer's own nozzle clumping popup are labelled *Continue* and
+*Stop* as well; they still resume and stop the print. If a popup shows a number
+labelled *Code*, that does not mean that something failed, and if *Continue* opens
+the print page, nothing is printing: the screen does both by itself, and the mod
+can only prevent it on firmware versions it knows.
+
+When you unplug a toolhead while no print is running, the screen asks whether to
+restart instead of telling you to power off. Plug in all toolheads, then tap
+*Continue*. *Printer restarted* means that all toolheads are connected again,
+and *Check the toolheads* that Fluidd has a question about one of them. If one is
+still missing after the restart, the printer's own error appears and the next
+restart has to come from Fluidd or the power switch. Set
+`touchscreen_popups: False` under `[virtual_toolheads]` to switch the popups off.
+
 #### Offsets are relative to T0
 
 Every offset calibration measures the toolheads in the frame set by the
@@ -412,9 +435,12 @@ buttons there.
 - Uses a different place to store calibration data than stock. The stock files
   are regenerated from it, but editing them by hand has no lasting effect while
   the feature is enabled.
-- Assumes a toolhead's calibration does not depend on the slot it is in. The
-  slot each result was measured in is recorded, so you can check this on your
-  machine by calibrating one toolhead in two slots and comparing.
+- Assumes a toolhead's calibration does not depend on the slot it is in. On the
+  one printer where this was tested, three toolheads moved between T1, T2 and T3
+  kept their offsets within 0.013 mm, no more than the difference between
+  repeated calibrations. The slot each result was measured in is recorded, so
+  you can check this on your machine by calibrating one toolhead in two slots
+  and comparing.
 - If you swap toolheads and forget to update the layout, the wrong offsets are
   used. Always update the layout after swapping.
 - The firmware cannot tell which kind of slot a spare toolhead fits; it only

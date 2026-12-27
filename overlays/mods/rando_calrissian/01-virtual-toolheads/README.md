@@ -73,6 +73,51 @@ format, reflecting the toolheads currently loaded.
   toolheads mid-wizard. An error would pop up on the touchscreen, so only
   starting or cancelling a calibration from another client gets one. The guard stays up 20 s after the wizard ends and can
   be disabled with `guard_calibration: False`.
+* **The wizard on the stock touchscreen** (class `Touchscreen`). The screen app
+  has no way to show our own dialogs, but it shows every "exception" as a popup
+  and looks its text up by code, so `scripts/02-touchscreen-texts.sh` adds the
+  texts of `SCREEN_ASK` and `SCREEN_INFO` to its text files at build time
+  (English in every language). Steps that wait for the user use id 532 code 5
+  ("nozzle clumping"), the only popup with two buttons. They arrive as
+  `pause_resume/resume` and `pause_resume/cancel` requests, which are taken over
+  while a calibration runs and no print does, and run the same command as the
+  button in the Fluidd dialog. The same script relabels the two buttons
+  *Continue* and *Stop*, which still fits the real nozzle clumping popup: the
+  app reads its labels only when it starts, so they cannot be changed for the
+  length of a calibration. For the same reason the question after *Stop* no
+  longer mentions a print, and the support address is blank: the two-button
+  popup always prints it. The app's own error texts that tell people to contact
+  support are not changed.
+* **Patch of the screen app.** The app prints an *Error Code* line with an icon
+  on every popup, and the left button of the two-button popup also opens the
+  print page. The script changes `/usr/bin/gui` so that none of this happens
+  when the index of the code is 80 to 99, which only our popups use; real
+  errors are not affected. It also makes the two-button popup show a picture
+  where it has a QR code: the link comes from `resource/text/qr_url_*.json`,
+  and if it is a file name (`A:/home/lava/resource/png/vt_plate.png`) the app
+  now loads that file and leaves out the "Fix Guide" caption. The pictures are
+  `resource/png/vt_<step>.png` in this mod, 92 x 102 px on white. The app keeps
+  the two kinds of popup (*OK*, and two buttons) in separate windows and only
+  replaces one of the same kind, so ours now close an open popup of either
+  kind: a step answered in Fluidd would otherwise stay open below. In all, 56
+  instructions change. This is done only for the exact program it was written
+  for (SHA-256 check). Any other version is left alone, the build says so, the
+  line is labelled *Code* instead, the square stays empty, and the print page
+  opens. If the touchscreen does not start after a build, this is the first
+  thing to take out: make `patch_gui()` return False.
+* `touchscreen_popups: False` turns the popups off.
+* **A failed step on the touchscreen** has no text in the text file. The app
+  then shows the message of the exception itself, so `failure_message()` can say
+  which step of which toolhead failed and why: advice from `SCREEN_ADVICE` for
+  common stock errors, else the error. About 115 characters fit.
+* **Unplugging a toolhead** shuts Klipper down, but its process keeps running
+  and still answers requests. Our `klippy:shutdown` handler sends the *Swapping
+  toolheads* or *Lost contact with T1* popup, whose *Continue* runs
+  `VT_RESTART`, and takes the stock error out of the exception manager's queue,
+  where it is still waiting. Not during a print, and not when all four boards
+  are lost at once outside a swap (a hub fault). After the restart
+  `Touchscreen.restarted()` shows the outcome, which also closes the popup if
+  the restart was started in Fluidd.
 
 ## Stock internals this depends on
 
@@ -91,16 +136,24 @@ Written against the stock 2.0.0 sources (`kinematics/extruder.py`,
 | `printer.get_snapmaker_config_dir()`, `update_snapmaker_config_file()`, `get_start_args()['software_version']` | file locations and the nozzle config writer |
 | `extruder_config_bak.base_position_config_path` (optional) | where the stock-format view is written |
 | `print_stats.state` | refusing changes while printing |
+| `exception_manager.raise_exception_async()` and its `async_exceptions` queue; `webhooks._endpoints` (`pause_resume/resume`, `pause_resume/cancel`); the touchscreen's `resource/text/exception_*.json`, `resource/text/qr_url_*.json` and `resource/locales/*.json`, and its program `/usr/bin/gui` | the calibration on the touchscreen |
 | Klipper core: `gcode.register_command(name, None)` returning the old handler; `gcode.respond_raw`; `gcode._process_commands` (only `VT_TRACE`), the stock `RESPOND` command (wrapped to see a dismissed dialog) | wrapping stock commands; dialogs; the debug trace |
 
 ## Known limitations
 
-* **Central assumption, not yet verified across machines:** a toolhead's
-  `base_position` is a property of the toolhead (and its nozzle), not of the
-  slot. Each result records the slot it was measured in (`calibration.slot` and
-  `calibration.at` in the store; `calibrated_slot` / `calibrated_at` in the
-  `printer.virtual_toolheads` status) so the assumption can be checked by
-  calibrating one toolhead in two slots and comparing.
+* **Central assumption, tested on one printer:** a toolhead's `base_position`,
+  relative to T0, is a property of the toolhead (and its nozzle), not of the
+  slot. Test on 2026-12-26: four calibrations, then the toolheads of T1, T2 and
+  T3 each moved to another slot, then a fifth (five probes per toolhead, docked
+  in between). The offsets of the moved toolheads differed from the average of
+  the first four by at most 0.007 / 0.009 / 0.013 mm (X / Y / Z); those four
+  differed among themselves by up to 0.008 / 0.013 / 0.024 mm. An earlier test
+  hinted at 0.016 mm in Y in the slot of T3; this one shows 0.006 mm, which is
+  within the noise. T0's slot was not part of it, and slots were always probed
+  in the same order, so slow drift would look like a slot effect. Each result
+  records the slot it was measured in (`calibration.slot` and `calibration.at`
+  in the store; `calibrated_slot` / `calibrated_at` in the
+  `printer.virtual_toolheads` status) so it can be checked on other machines.
 * The side of a spare toolhead is whatever the user says.
 * PID tuning is per toolhead: the `default` profile of the slot's stock
   `extruder[x]_pid_parameters.json` is rewritten and `set_pid_profile` called

@@ -4,6 +4,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 @YOUR-GITHUB-USERNAME
 
 # Run with: python3 test/test_virtual_toolheads.py
+import contextlib
 import copy
 import json
 import os
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRAS = os.path.join(HERE, "..", "root", "home", "lava", "klipper",
@@ -2542,6 +2544,266 @@ class CalibrationTests(unittest.TestCase):
                       "\n".join(lines))
 
 
+class FakeReactor:
+    """Callbacks run when the test calls run()."""
+    def __init__(self):
+        self.pending = []
+
+    def register_callback(self, cb, *a):
+        self.pending.append(cb)
+
+    def monotonic(self):
+        return time.monotonic()
+
+    def run(self):
+        todo, self.pending = self.pending, []
+        for cb in todo:
+            cb(0.)
+
+
+class TouchscreenTests(CalibrationTests):
+    """The calibration on the stock touchscreen: popups go out as exceptions,
+    their two buttons come back as resume / cancel print requests."""
+    def boot(self, invalid=("B", "D"), **opts):
+        vt.Touchscreen.popup_open = False
+        self.popups = []
+        self.stock_taps = []
+        self.reactor = FakeReactor()
+        outer = self
+
+        class Exceptions:
+            def __init__(self):
+                self.async_exceptions = outer.queue = []
+
+            def raise_exception_async(self, eid, index, code, message,
+                                      oneshot=1, level=None):
+                self.async_exceptions.append((eid, index, code, message))
+                outer.popups.append((eid, index, code, message))
+
+        class Webhooks:
+            _endpoints = {
+                "pause_resume/resume":
+                    lambda r: outer.stock_taps.append("resume"),
+                "pause_resume/cancel":
+                    lambda r: outer.stock_taps.append("cancel")}
+        real = FakePrinter.__init__
+
+        def init(p, tmp):
+            real(p, tmp)
+            p.objects["exception_manager"] = Exceptions()
+            p.objects["webhooks"] = Webhooks()
+            p.get_reactor = lambda: outer.reactor
+            p.gcode.get_mutex = lambda: contextlib.nullcontext()
+        with unittest.mock.patch.object(FakePrinter, "__init__", init):
+            out = super().boot(invalid, **opts)
+        self.endpoints = out[0].objects["webhooks"]._endpoints
+        return out
+
+    def tap(self, p, name, run=True):
+        self.endpoints["pause_resume/" + name](None)
+        if run:
+            self.reactor.run()
+        return p.gcode.take_prompt()
+
+    def titles(self):
+        out, self.popups = [m for _, _, _, m in self.popups], []
+        return out
+
+    def test_whole_calibration_from_the_touchscreen(self):
+        p, exts, mod, stock = self.boot()
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        self.assertEqual(self.popups[-1], (532, 91, 5, "Wipe the nozzle of T1"))
+        self.assertEqual(self.titles(), ["Calibration started",
+                                         "Cleaning the nozzle of T1",
+                                         "Wipe the nozzle of T1"])
+        lines = self.tap(p, "resume")
+        self.assertEqual(lines[0], "// action:prompt_end")
+        self.assertIn("Remove the build plate", "\n".join(lines))
+        self.assertEqual(self.titles(), ["Cooling T1", "Remove the build plate"])
+        self.tap(p, "resume")
+        self.assertEqual(self.titles(), ["Checking the bed", "Probing T1",
+                                         "Calibration finished"])
+        self.assertTrue(mod.store.is_valid(mod.store.toolhead_in_slot(1)))
+        self.assertEqual(self.stock_taps, [])
+
+    def test_stop_cancels(self):
+        p, exts, mod, stock = self.boot()
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        self.titles()
+        self.tap(p, "cancel")
+        self.assertEqual(self.titles(), ["Calibration cancelled"])
+        self.assertEqual(stock.names()[-1], "EXIT")
+        self.assertFalse(mod.calibrator._on)
+        self.assertEqual(self.stock_taps, [])
+
+    def test_only_the_first_answer_counts(self):
+        p, exts, mod, stock = self.boot()
+        lines = self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        self.tap(p, "resume", run=False)
+        self.tap(p, "resume", run=False)
+        self.tap(p, "cancel", run=False)
+        self.click(p, self.button(lines, "Done"))       # Fluidd was faster
+        self.titles()
+        self.reactor.run()
+        self.assertEqual(self.titles(), [])             # still at the plate
+        self.assertTrue(mod.calibrator._on)
+        self.assertEqual(stock.names().count("WAIT_COOL"), 1)
+
+    def test_failed_step_can_be_retried(self):
+        p, exts, mod, stock = self.boot()
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        stock.fail["DETECT_PLATE"] = 1
+        self.tap(p, "resume")
+        self.titles()
+        self.tap(p, "resume")
+        self.assertEqual(self.titles(), [
+            "Checking the bed", "Build plate check failed\n\nThe build plate is "
+            "still on the bed. Take it off.\n\nContinue tries again."])
+        self.tap(p, "resume")
+        self.assertEqual(self.titles()[-1], "Calibration finished")
+
+    def test_prints_and_idle_keep_the_stock_buttons(self):
+        p, exts, mod, stock = self.boot()
+        self.tap(p, "resume")
+        self.assertEqual(self.stock_taps, ["resume"])
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        for state in ("printing", "paused"):
+            p.print_stats.state = state
+            self.tap(p, "cancel")
+        self.assertEqual(self.stock_taps, ["resume", "cancel", "cancel"])
+        self.assertTrue(mod.calibrator._on)
+
+    def test_other_dialogs_leave_the_question_open(self):
+        p, exts, mod, stock = self.boot()
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        self.click(p, "VT_UI")
+        self.titles()
+        self.tap(p, "resume")
+        self.assertEqual(self.titles()[-1], "Remove the build plate")
+
+    def unplug(self, p, msg="Lost communication with MCU 'e2'"):
+        restarts = []
+        p.gcode.cmds["FIRMWARE_RESTART"] = lambda g: restarts.append(1)
+        p.get_state_message = lambda: ('{"msg": "%s"}' % msg, "shutdown")
+        self.queue[:] = [(523, 0, 1, "other"), (522, 2, 8, msg)]
+        p.send_event("klippy:shutdown")
+        self.queued = [e[0] for e in self.queue]
+        return restarts
+
+    def test_unplugged_toolhead_offers_the_restart(self):
+        p, exts, mod, stock = self.boot()
+        restarts = self.unplug(p)
+        self.assertEqual(self.popups,
+                         [(532, 82, 5, "Lost contact with T2")])
+        self.assertEqual(self.queued, [523, 532])   # no stock error with it
+        self.tap(p, "resume")
+        self.assertEqual(restarts, [1])
+        self.assertEqual(self.stock_taps, [])
+
+    def test_unplugged_during_a_swap(self):
+        p, exts, mod, stock = self.boot()
+        mod._mark_swap_pending()
+        restarts = self.unplug(p, "Lost communication with MCU 'e0', All "
+                                  "extruder MCUs lost")
+        self.assertEqual(self.titles(), ["Swapping toolheads"])
+        self.tap(p, "cancel")                   # only closes the message
+        self.assertEqual((restarts, self.stock_taps), ([], []))
+
+    def test_stock_error_stays_for_a_print_or_a_hub_fault(self):
+        p, exts, mod, stock = self.boot()
+        self.unplug(p, "Lost communication with MCU 'e0', All extruder MCUs "
+                       "lost")
+        self.assertEqual(self.popups, [])
+        p.print_stats.state = "printing"
+        self.unplug(p)
+        self.assertEqual(self.popups, [])
+        self.assertEqual(self.queued, [523, 522])
+
+    def test_unplugged_in_the_middle_of_a_calibration(self):
+        p, exts, mod, stock = self.boot()
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        restarts = self.unplug(p)
+        self.titles()
+        mod.calibrator._error_prompt("Failed", "shutdown", "VT_CAL PAGE=cool")
+        self.assertEqual(self.titles(), [])     # the restart stays on top
+        self.tap(p, "resume")
+        self.assertEqual(restarts, [1])
+
+    def test_result_of_the_restart_after_a_swap(self):
+        p, exts, mod, stock = self.boot()
+        mod._after_restart(resume=True)
+        self.assertEqual(self.popups, [(530, 90, 99, "Printer restarted")])
+        self.titles()
+        mod._identity_news = {"unknown": [], "changed": [], "learned": [],
+                              "conflicts": ["T1 is not known"]}
+        mod._after_restart()
+        self.assertEqual(self.titles(), ["Check the toolheads"])
+        manager = p.objects["exception_manager"]
+        manager.allow_moonraker_throw = False
+        mod._after_restart(resume=True)
+        self.reactor.run()
+        self.assertEqual(self.titles(), [])     # Moonraker is not there yet
+        manager.allow_moonraker_throw = True
+        self.reactor.run()
+        self.assertEqual(self.titles(), ["Printer restarted"])
+        p.print_stats.state = "printing"
+        mod._after_restart(resume=True)
+        self.assertEqual(self.titles(), [])
+
+    def test_restart_message_follows_a_popup_that_was_left_open(self):
+        p, exts, mod, stock = self.boot()
+        mod._start_filament_timer = lambda: None
+        timers = []
+        self.reactor.register_timer = lambda cb, when: timers.append(cb)
+        mod._handle_ready()
+        self.assertEqual(timers, [])
+        vt.Touchscreen.popup_open = True
+        mod._handle_ready()
+        self.assertEqual(len(timers), 1)
+
+    def test_popup_left_over_from_before_a_restart_does_nothing(self):
+        p, exts, mod, stock = self.boot()
+        vt.Touchscreen.popup_open = True
+        self.tap(p, "cancel")
+        self.assertEqual(self.stock_taps, [])
+        self.tap(p, "cancel")
+        self.assertEqual(self.stock_taps, ["cancel"])
+
+    def test_can_be_switched_off(self):
+        p, exts, mod, stock = self.boot(touchscreen_popups=False)
+        self.click(p, "VT_CAL PAGE=prep SEL=1 OFS=1")
+        self.assertEqual(self.popups, [])
+        self.tap(p, "resume")
+        self.assertEqual(self.stock_taps, ["resume"])
+
+    def test_texts_have_one_separator_and_unique_codes(self):
+        texts = vt.screen_texts()
+        self.assertEqual(len(texts), 2 * 4 + 2 + 5 * 4 + 6)
+        for key, text in texts.items():
+            self.assertRegex(key, r"^\d{4}-00[89]\d-\d{4}$")
+            self.assertEqual(text.count("_"), 1)
+        # the failure popup has a picture, but its message is made up on the fly
+        self.assertEqual(set(vt.screen_icons()),
+                         {k for k in texts if k.startswith("0532")}
+                         | {"0532-0095-0005"})
+
+    def test_failure_message(self):
+        def text(error):
+            return vt.failure_message("Probing T2 failed", error).split("\n\n")
+        self.assertEqual(text("Probe samples exceed samples_tolerance")[0],
+                         "Probing T2 failed")
+        self.assertIn("dirty", text("Probe samples exceed samples_tolerance")[1])
+        self.assertIn("dirty", text("No trigger on probe after full movement")[1])
+        self.assertIn("home", text("No trigger on stepper_x after full "
+                                   "movement")[1])
+        self.assertIn("still on the bed", text("The plate has not been removed")[1])
+        self.assertEqual(text("Heater extruder2 and extruder are odd")[1],
+                         "Heater T2 and T0 are odd")
+        self.assertEqual(len(text("x" * 400)[1]), vt.SCREEN_ERROR_MAX)
+        for _, advice in vt.SCREEN_ADVICE:
+            self.assertLessEqual(len(advice), vt.SCREEN_ERROR_MAX)
+
+
 class TraceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -2693,7 +2955,8 @@ class SidesAndVersionTests(unittest.TestCase):
     def test_version_matches_the_changelog(self):
         changelog = os.path.join(HERE, "..", "CHANGELOG.md")
         with open(changelog) as f:
-            first = next(l for l in f if l.startswith("## "))
+            first = next(l for l in f if l.startswith("## ")
+                         and "Unreleased" not in l)
         self.assertIn("[%s]" % vt.VERSION, first)
 
     # ---- VT_ADD / VT_SET_SIDE --------------------------------------------

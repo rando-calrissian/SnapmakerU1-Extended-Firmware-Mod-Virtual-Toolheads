@@ -1224,6 +1224,8 @@ class Prompt:
         # dashboard card.
         self.sticky = sticky
         self.status = status
+        self.screen = None          # (step, slot): its touchscreen popup
+        self.actions = {}           # button colour -> G-code
         self.lines = ["prompt_begin " + title]
 
     def text(self, text):
@@ -1235,6 +1237,7 @@ class Prompt:
         for i in range(0, len(buttons), per_row):
             self.lines.append("prompt_button_group_start")
             for label, gcode, color in buttons[i:i + per_row]:
+                self.actions.setdefault(color, gcode)
                 self.lines.append("prompt_button %s|%s|%s"
                                   % (label, gcode, color or "secondary"))
             self.lines.append("prompt_button_group_end")
@@ -1320,6 +1323,7 @@ class VirtualToolheads:
         self._trace_until = 0.
         self._trace_buf = collections.deque(maxlen=TRACE_MAX_ENTRIES)
         self.guard_calibration = config.getboolean('guard_calibration', True)
+        self.touchscreen_popups = config.getboolean('touchscreen_popups', True)
         self.store = None
         self.error = None
         self._applying = False
@@ -1836,7 +1840,9 @@ class VirtualToolheads:
         if m is None or self.store is None:
             return
         try:
+            screen = self.calibrator.screen
             if self._swap_marker_fresh():
+                screen.offer_restart('swap')
                 return          # the Swap Tool flow expects this
             slot = int(m.group(2))
             if slot < self.store.n_slots:
@@ -1846,6 +1852,9 @@ class VirtualToolheads:
                 who = "toolhead MCU %s" % m.group(1)
             self.trace_note("lost MCU %s: restart dialog" % m.group(1))
             self._ui_restart_lost(m.group(1), who)
+            # all of them at once is a hub fault, which the stock error says
+            if slot < 4 and "All extruder" not in msg:
+                screen.offer_restart('lost', slot)
         except Exception:
             logging.exception("virtual_toolheads: could not show the lost "
                               "MCU dialog")
@@ -1894,7 +1903,8 @@ class VirtualToolheads:
 
     def _handle_ready(self):
         self._start_filament_timer()
-        if not self._resume_after_swap and not self._identity_news:
+        if not self._resume_after_swap and not self._identity_news and \
+                not Touchscreen.popup_open:
             return
         resume, self._resume_after_swap = self._resume_after_swap, False
         try:
@@ -1922,12 +1932,14 @@ class VirtualToolheads:
             try:
                 if self._show_identity(news) and self._identity_dialog:
                     # a dialog needs the user's attention first
+                    self.calibrator.screen.restarted(attention=True)
                     self._drop_pending_load("a toolhead dialog needs "
                                             "attention first")
                     return
             except Exception:
                 logging.exception("virtual_toolheads: could not show the "
                                   "toolhead board dialog")
+        self.calibrator.screen.restarted()
         self._open_calibrate_after_swap()
         self._load_after_restart()
 
@@ -2112,6 +2124,13 @@ class VirtualToolheads:
             except Exception:
                 logging.exception("virtual_toolheads: could not hook "
                                   "RESPOND; dismissed dialogs stay closed")
+            if self.touchscreen_popups:
+                try:
+                    self.calibrator.screen.install()
+                except Exception:
+                    logging.exception("virtual_toolheads: could not hook the "
+                                      "touchscreen; calibrations are not "
+                                      "shown there")
             self._resume_after_swap = self._consume_swap_marker()
             if not self.guard_calibration:
                 self.calibrator.guard_info = "disabled in config"
@@ -4634,6 +4653,7 @@ class VirtualToolheads:
             self._notice = None
         for line in prompt.finish():
             self.gcode.respond_raw("// action:" + line)
+        self.calibrator.screen.follow(prompt)
 
     # Fluidd closes a dialog (click outside, Esc, the X) by running
     # RESPOND TYPE=command MSG=action:prompt_end.  While the wizard waits for
@@ -5195,6 +5215,279 @@ Plan = collections.namedtuple('Plan', 'ofs pid flow pt')
 PT_FILAMENT = 0.      # Plan.pt: tune at the temperature of each filament
 
 
+# Popups on the stock touchscreen during a calibration or a swap.  The screen
+# program shows an "exception" as a popup and looks its text up by id, index
+# and code, so scripts/02-touchscreen-texts.sh adds these texts at build time.
+# Id 532 code 5 is the one popup with two buttons ("nozzle clumping": resume
+# and stop the print); popups of id 530 only have OK, which sends nothing.
+# The index is 80 to 99: that is how the screen program, which the same script
+# patches, tells these popups from real errors and leaves out their error code.
+SCREEN_ASK = {                     # step -> (index, title, text)
+    'wipe': (90, "Wipe the nozzle of T%d",
+             "The nozzle is hot. Remove any filament from the tip, then tap "
+             "Continue. Stop cancels the calibration."),
+    'plate': (94, "Remove the build plate",
+              "Take the build plate off the bed, then tap Continue. Stop "
+              "cancels the calibration."),
+    # No text in the file: the screen shows the message of failure_message().
+    'failed': (95, "A calibration step failed", None),
+    'swap': (96, "Swapping toolheads",
+             "When all toolheads are plugged in, tap Continue to restart. "
+             "Stop only closes this message."),
+    'lost': (80, "Lost contact with T%d",
+             "Plug it in, or check its cable, then tap Continue to restart. "
+             "Stop only closes this message."),
+}
+# What to do about common stock errors.  Any other is shown as it is.
+SCREEN_ADVICE = (
+    (r"plate has not been removed",
+     "The build plate is still on the bed. Take it off."),
+    (r"plate has been removed",
+     "There is no build plate on the bed. Put it on."),
+    (r"plate not positioned correctly",
+     "The build plate is not in the right place. Straighten it."),
+    (r"exceed samples_tolerance|on probe after full movement"
+     r"|triggered prior to movement|did not produce a result",
+     "The nozzle may be dirty. Remove any filament from the tip and make "
+     "sure that nothing is in the way."),
+    (r"pogopin not connected",
+     "Its contacts do not connect. Clean them and put the toolhead back in "
+     "its dock by hand."),
+    (r"is detached|both parked and picked|parking status error"
+     r"|activation status does not match|extruders are parked",
+     "A toolhead is not where it should be. Put it back in its dock by "
+     "hand."),
+    (r"inductance coil status error",
+     "The calibration sensor of the toolhead does not answer. Check the "
+     "cable of the toolhead."),
+    (r"[Dd]uring homing|No trigger on|still triggered|[Cc]orexy",
+     "The printer could not find its home position. Make sure that nothing "
+     "is in the way."),
+)
+SCREEN_ERROR_MAX = 115              # characters that fit above the buttons
+
+SCREEN_INFO = {                    # step -> (code, title, text)
+    'start': (90, "Calibration started",
+              "Homing and preheating. Keep your hands away from the printer."),
+    'clean': (91, "Cleaning the nozzle of T%d",
+              "The nozzle heats up and is cleaned. This takes a few minutes."),
+    'cool': (92, "Cooling T%d", "Waiting for the nozzle to cool down."),
+    'probe': (93, "Probing T%d",
+              "Keep your hands away from the printer."),
+    'check': (94, "Checking the bed",
+              "Making sure that the build plate has been removed."),
+    'pid': (95, "PID calibration of T%d",
+            "The nozzle heats up and cools down several times. This takes "
+            "several minutes."),
+    'flow': (96, "Dynamic Flow calibration of T%d",
+             "The nozzle heats up and filament is extruded."),
+    'finished': (97, "Calibration finished",
+                 "Put the build plate back if you removed it. Fluidd shows "
+                 "the results."),
+    'cancelled': (98, "Calibration cancelled",
+                  "The heaters are off. Put the build plate back if you "
+                  "removed it."),
+    # after a swap or a lost toolhead
+    'restarted': (99, "Printer restarted",
+                  "All toolheads are connected. Fluidd shows which one is in "
+                  "which slot and what needs calibration."),
+    'attention': (100, "Check the toolheads",
+                  "The printer has restarted and has a question about a "
+                  "toolhead. Answer it in Fluidd."),
+}
+
+
+def screen_entry(step, slot=None):
+    """(id, index, code, title, text) of a touchscreen popup."""
+    if step in SCREEN_ASK:
+        index, title, text = SCREEN_ASK[step]
+        eid, code = 532, 5
+    else:
+        code, title, text = SCREEN_INFO[step]
+        eid, index = 530, 90
+    if '%d' in title:
+        index += slot
+        title = title % slot
+    return eid, index, code, title, text
+
+
+def failure_message(title, error):
+    """The text of the popup of a failed step."""
+    for pattern, advice in SCREEN_ADVICE:
+        if re.search(pattern, error):
+            break
+    else:
+        # The user knows toolheads as T0 to T3.
+        advice = re.sub(r"\bextruder([1-3]?)\b",
+                        lambda m: "T" + (m.group(1) or "0"), error)
+        if len(advice) > SCREEN_ERROR_MAX:
+            advice = advice[:SCREEN_ERROR_MAX - 3].rstrip() + "..."
+    return "%s\n\n%s\n\nContinue tries again." % (title, advice)
+
+
+def screen_texts():
+    """The text file entries of all popups, for the build script."""
+    out = collections.OrderedDict()
+    for table in (SCREEN_ASK, SCREEN_INFO):
+        for step in table:
+            if table[step][2] is None:
+                continue
+            for slot in range(4 if '%d' in table[step][1] else 1):
+                eid, index, code, title, text = screen_entry(step, slot)
+                out["%04d-%04d-%04d" % (eid, index, code)] = \
+                    "%s_%s" % (title, text)
+    return out
+
+
+def screen_icons():
+    """The picture on each popup with two buttons, for the build script: a file
+    of resource/png/ (92 x 102 px) as the screen program names it."""
+    out = collections.OrderedDict()
+    for step in SCREEN_ASK:
+        for slot in range(4 if '%d' in SCREEN_ASK[step][1] else 1):
+            eid, index, code, _, _ = screen_entry(step, slot)
+            out["%04d-%04d-%04d" % (eid, index, code)] = \
+                "A:/home/lava/resource/png/vt_%s.png" % step
+    return out
+
+
+LOST_MCU_ERROR = (522, 8)       # (id, code), the index is the MCU
+
+
+class Touchscreen:
+    """Shows the calibration on the stock touchscreen.  Its two popup buttons
+    arrive as "resume print" and "cancel print" requests, which are taken
+    over while a calibration runs or a toolhead is unplugged (never during a
+    print)."""
+    # A popup with our buttons is on the screen.  It outlives a firmware
+    # restart (as does this module), and its buttons must do nothing then.
+    popup_open = False
+    ENDPOINTS = (('pause_resume/resume', 'primary'),
+                 ('pause_resume/cancel', 'error'))
+
+    def __init__(self, cal):
+        self.cal = cal
+        self.vt = cal.vt
+        self.installed = False
+        self._shown = None           # the step on the screen
+        self._ask = None             # button -> G-code, while we wait
+        self._down = False           # Klipper has shut down
+
+    def install(self):
+        webhooks = self.vt.printer.lookup_object('webhooks', None)
+        if webhooks is None:
+            return
+        endpoints = webhooks._endpoints
+        old = [endpoints[path] for path, _ in self.ENDPOINTS]
+        for (path, button), handler in zip(self.ENDPOINTS, old):
+            endpoints[path] = self._make_handler(button, handler)
+        self.installed = True
+
+    def follow(self, prompt):
+        """A dialog was shown in Fluidd: show its touchscreen version."""
+        if not self.installed or not self.cal._on or self._down or \
+                not (prompt.sticky or prompt.status):
+            return
+        self._ask = prompt.actions if prompt.sticky else None
+        if prompt.sticky and not prompt.screen:
+            self.show('failed', message=failure_message(
+                prompt.title, " ".join(prompt.texts)))
+        elif prompt.screen:
+            self.show(*prompt.screen)
+
+    def offer_restart(self, step, slot=None):
+        """A toolhead was unplugged, which shuts Klipper down.  This popup
+        takes the place of the stock error, which is still in the queue."""
+        if not self.installed or self._printing():
+            return
+        self._down = True
+        self._ask = {'primary': "VT_RESTART"}
+        self.show(step, slot)
+        queue = getattr(self.vt.printer.lookup_object('exception_manager',
+                                                      None),
+                        'async_exceptions', [])
+        keep = [e for e in queue if (e[0], e[2]) != LOST_MCU_ERROR]
+        if keep:                # its timer needs one, and ours may have failed
+            queue[:] = keep
+
+    def restarted(self, attention=False, tries=15):
+        """Klipper is ready again after a swap or a lost toolhead.  This also
+        closes a popup from before a restart that was started in Fluidd."""
+        if not self.installed or self._printing() or self.cal._on:
+            return
+        printer = self.vt.printer
+        manager = printer.lookup_object('exception_manager', None)
+        # nothing gets through before Moonraker has connected
+        if tries and not getattr(manager, 'allow_moonraker_throw', True):
+            reactor = printer.get_reactor()
+            reactor.register_callback(
+                lambda e: self.restarted(attention, tries - 1),
+                reactor.monotonic() + 2.)
+            return
+        self.show('attention' if attention else 'restarted')
+
+    def result(self, step):
+        if self._down:
+            return
+        self._ask = None
+        if self.installed and step:
+            self.show(step)
+        self._shown = None
+
+    def show(self, step, slot=None, message=None):
+        # progress within one step does not open its popup again
+        if (step, slot) == self._shown and step in SCREEN_INFO:
+            return
+        self._shown = (step, slot)
+        Touchscreen.popup_open = step in SCREEN_ASK
+        try:
+            eid, index, code, title, _ = screen_entry(step, slot)
+            self.vt.printer.lookup_object('exception_manager') \
+                .raise_exception_async(eid, index, code, message or title,
+                                       oneshot=1,
+                                       level=2 if step in SCREEN_ASK else 1)
+        except Exception:
+            logging.exception("virtual_toolheads: no touchscreen popup")
+
+    def _printing(self):
+        ps = self.vt.printer.lookup_object('print_stats', None)
+        return getattr(ps, 'state', None) in ('printing', 'paused')
+
+    def _make_handler(self, button, old):
+        def handler(web_request):
+            if self._printing() or not (
+                    self._ask or self.popup_open or self.cal.active()):
+                return old(web_request)
+            Touchscreen.popup_open = False
+            # Answer at once: the next step can take minutes.
+            ask = self._ask
+            self.vt.printer.get_reactor().register_callback(
+                lambda e: self._tapped(button, ask))
+        return handler
+
+    def _tapped(self, button, ask):
+        gcode = self.vt.gcode
+        with gcode.get_mutex():
+            # Another tap or a click in Fluidd may have been faster.
+            if ask is not self._ask or self._printing():
+                return
+            if ask is not None:
+                script = ask.get(button)
+            elif button == 'error' and self.cal._on:
+                script = cal_cmd('abort')
+            else:
+                script = None
+            self._ask = None
+            if script is None:
+                return
+            gcode.respond_raw("// action:prompt_end")   # Fluidd's dialog
+            try:
+                gcode.run_script_from_command(script)
+            except Exception as e:
+                logging.exception("virtual_toolheads: touchscreen button")
+                gcode.respond_info("Touchscreen: " + friendly_error(e))
+
+
 class Calibrator:
     """Selective XYZ-offset calibration built from the stock
     EXTRUDER_OFFSET_ACTION_* commands.
@@ -5245,6 +5538,7 @@ class Calibrator:
         self._pid_active = False
         self.rejected = []
         self.guard_info = "not installed"
+        self.screen = Touchscreen(self)
         self.pages = {
             'start': self.page_start, 'prep': self.page_prep,
             'clean': self.page_clean, 'cool': self.page_cool,
@@ -5401,8 +5695,9 @@ class Calibrator:
             raise gcmd.error("No toolheads selected")
         return slots
 
-    def _status(self, title, lines):
+    def _status(self, title, lines, screen=None):
         p = Prompt(title, status=True)
+        p.screen = screen
         for line in lines:
             p.text(line)
         self.vt._show(p)
@@ -5800,7 +6095,8 @@ class Calibrator:
         self._status("PID calibration: toolhead T%d" % slot, [
             "T%d (%s) is at %.0f C. Waiting for it to cool to %d C so the "
             "tuning starts from a cold nozzle." % (
-                slot, self._label(slot), temp, self.PID_START_MAX)])
+                slot, self._label(slot), temp, self.PID_START_MAX)],
+            screen=('pid', slot))
         self._heater_off(slot)
         self._run("TEMPERATURE_WAIT SENSOR=%s MAXIMUM=%d"
                   % (name, self.PID_START_MAX))
@@ -5823,7 +6119,8 @@ class Calibrator:
                 self._status("PID calibration: toolhead T%d" % slot, [
                     "Tuning T%d (%s) at %s C, %d of %d. This takes several "
                     "minutes; the nozzle heats up and cools down repeatedly."
-                    % (slot, label, self._fmt_temp(pt), j + 1, len(sel))])
+                    % (slot, label, self._fmt_temp(pt), j + 1, len(sel))],
+                    screen=('pid', slot))
                 self._run("PID_CALIBRATE HEATER=%s TARGET=%s"
                           % (name, self._fmt_temp(pt)))
                 if self.vt._pid_events.get(slot, 0) == before:
@@ -5878,7 +6175,7 @@ class Calibrator:
         self._status("Loading filament: toolhead T%d" % slot, [
             "The filament of T%d (%s) is not loaded yet. Loading it before "
             "the flow calibration; the nozzle heats up, this can take a few "
-            "minutes." % (slot, label)])
+            "minutes." % (slot, label)], screen=('flow', slot))
         self._run("AUTO_FEEDING EXTRUDER=%d LOAD=1" % slot)
         if self.vt.slot_filament(slot) not in ('loaded', 'unknown'):
             raise RuntimeError("The filament of T%d did not load." % slot)
@@ -5933,7 +6230,7 @@ class Calibrator:
                     "up, the nozzle heats and filament is extruded; this "
                     "takes several minutes." % (
                         slot, label, " at %d C" % own if own else "",
-                        j + 1, len(sel))])
+                        j + 1, len(sel))], screen=('flow', slot))
                 self._ensure_filament_loaded(slot, label)
                 self._ensure_xy_homed()
                 self._run("T%d A0" % slot)
@@ -5985,6 +6282,7 @@ class Calibrator:
         lines += self._blocked_lines()
         self._disarm()
         self.vt._ui_result("Calibration finished", lines)
+        self.screen.result('finished')
 
     def _take_flow_notes(self):
         notes, self.flow_notes = self.flow_notes, []
@@ -6044,7 +6342,7 @@ class Calibrator:
         lines = ["Starting: homing and preheating. Calibrating: "
                  + ", ".join("T%d (%s)" % (i, self._label(i)) for i in sel)]
         lines += ref_lines
-        self._status("Calibration", lines)
+        self._status("Calibration", lines, screen=('start',))
 
         def prep():
             self._run("EXTRUDER_OFFSET_ACTION_PRESTART")
@@ -6073,7 +6371,8 @@ class Calibrator:
         self._status("Calibration: toolhead T%d" % tool, [
             "Heating T%d (%s) and cleaning the nozzle automatically "
             "(%d of %d). This takes a few minutes." % (
-                tool, self._label(tool), i + 1, len(sel))])
+                tool, self._label(tool), i + 1, len(sel))],
+            screen=('clean', tool))
 
         def steps():
             self._run("EXTRUDER_OFFSET_ACTION_HEAT TOOL_ID=T%d" % tool)
@@ -6084,6 +6383,7 @@ class Calibrator:
             return
         p = Prompt("Wipe the nozzle of T%d (%s)" % (tool, self._label(tool)),
                    sticky=True)
+        p.screen = ('wipe', tool)
         p.text("The toolhead is at the front and the nozzle is hot. "
                "Carefully remove any filament residue from the tip, "
                "then press Done.")
@@ -6099,7 +6399,8 @@ class Calibrator:
         tool = sel[i]
         csv = csv_slots(sel)
         self._status("Calibration: toolhead T%d" % tool, [
-            "Cooling T%d to %d C." % (tool, self.COOL_TEMP)])
+            "Cooling T%d to %d C." % (tool, self.COOL_TEMP)],
+            screen=('cool', tool))
         if not self._guard(
                 "Cooling T%d failed" % tool, cal_cmd("cool", sel=csv, i=i),
                 lambda: self._run("EXTRUDER_OFFSET_ACTION_WAIT_COOL TOOL_ID=T%d "
@@ -6111,6 +6412,7 @@ class Calibrator:
         if not self.do_clean and not self._lower_bed(sel, i):
             return
         p = Prompt("Remove the build plate", sticky=True)
+        p.screen = ('plate',)
         p.text(("All nozzles are clean. " if self.do_clean else "")
                + "Remove the build plate from the bed "
                "so the probe can reach the calibration fixture, then press "
@@ -6136,7 +6438,7 @@ class Calibrator:
     def page_detect(self, gcmd):
         sel = self._sel(gcmd)
         self._status("Calibration", ["Checking that the build plate is "
-                                     "removed..."])
+                                     "removed..."], screen=('check',))
         if self._guard("Build plate check failed",
                        cal_cmd("detect", sel=csv_slots(sel)),
                        lambda: self._run("EXTRUDER_OFFSET_ACTION_DETECT_PLATE "
@@ -6154,7 +6456,8 @@ class Calibrator:
             tool = sel[j]
             self._status("Calibration: toolhead T%d" % tool, [
                 "Probing T%d (%s), %d of %d." % (
-                    tool, self._label(tool), j + 1, len(sel))])
+                    tool, self._label(tool), j + 1, len(sel))],
+                screen=('probe', tool))
             retry = cal_cmd("probe", sel=csv, i=j)
             self._loop = (1, self.probe_runs, False)
             if not self._guard(
@@ -6235,9 +6538,11 @@ class Calibrator:
         lines.append("Put the build plate back on the bed.")
         lines += self.vt._run_pending_load()
         self.vt._ui_result("Calibration finished", lines)
+        self.screen.result('finished')
 
     def page_abort(self, gcmd):
         lines = ["Calibration cancelled. Heaters are off."]
+        cancelled = self._on
         if self._pid_active:
             # Still in the PID phase: the stock calibration has not started.
             for slot in range(self.store.n_slots if self.store else 0):
@@ -6247,6 +6552,7 @@ class Calibrator:
                 self._run("EXTRUDER_OFFSET_ACTION_EXIT")
             except Exception as e:
                 lines = ["Nothing to cancel (%s)." % friendly_error(e)]
+                cancelled = False
         lines += self._blocked_lines()
         self._disarm()
         lines.append("Put the build plate back if you removed it.")
@@ -6255,6 +6561,7 @@ class Calibrator:
             self.vt._ui_result("Calibration", lines)
         else:
             self._status("Calibration", lines)
+        self.screen.result('cancelled' if cancelled else None)
 
 
 def _make_wrapper(orig, kind):
