@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: Copyright (c) 2026 @rando-calrissian
+
+settings:
+  integrations:
+    items:
+      ap2_purifier:
+        label: AP2 Purifier
+        description: Runs an xTool SafetyPro AP2 air purifier with your prints through an ESP32 bridge on your network, faster for ABS and ASA, and shows it as a fan. Change the levels and the run-on time in extended/klipper/ap2_purifier.cfg.
+        get_cmd:
+          - bash
+          - -c
+          - test -f /oem/printer_data/config/extended/klipper/ap2_purifier.cfg && echo "enabled" || echo "disabled"
+        options:
+          enabled:
+            label: Enabled
+            confirm: "Enter the address of the ESP32 bridge. Give the bridge a fixed address on your router. Klipper will restart."
+            inputs:
+              - name: AP2_BRIDGE
+                label: Bridge IP address
+                placeholder: "192.168.1.100"
+                regex: '^[A-Za-z0-9]([A-Za-z0-9.-]{0,60}[A-Za-z0-9])?$'
+            cmd:
+              - bash
+              - -ec
+              - |
+                DIR=/oem/printer_data/config/extended/klipper
+                CFG="$DIR/ap2_purifier.cfg"
+                SRC=/usr/local/share/firmware-config/tweaks/klipper/ap2_purifier.cfg
+                mkdir -p "$DIR"
+                if [ ! -f "$CFG" ]; then
+                  if [ -f "$CFG.off" ]; then mv "$CFG.off" "$CFG"; else cp "$SRC" "$CFG"; fi
+                fi
+                /usr/local/bin/extended-config.py add "$CFG" ap2_purifier host "${AP2_BRIDGE}"
+                chown lava:lava "$CFG"
+                echo "AP2 Purifier enabled, bridge at ${AP2_BRIDGE}. Restarting Klipper..."
+                /etc/init.d/S60klipper restart
+          disabled:
+            label: Disabled
+            cmd:
+              - bash
+              - -ec
+              - |
+                CFG=/oem/printer_data/config/extended/klipper/ap2_purifier.cfg
+                if [ -f "$CFG" ]; then mv "$CFG" "$CFG.off"; fi
+                echo "AP2 Purifier disabled, your settings are kept. Restarting Klipper..."
+                /etc/init.d/S60klipper restart
+        default: disabled

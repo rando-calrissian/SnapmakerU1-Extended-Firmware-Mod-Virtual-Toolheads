@@ -149,7 +149,8 @@ including reverting to stock, are in [docs/install.md](docs/install.md).
   a separate Firmware Config switch or independent page script:
   [camera columns](overlays/mods/rando_calrissian/02-camera-columns/README.md),
   [print start](overlays/mods/rando_calrissian/03-print-start/README.md),
-  [spool tags](overlays/mods/rando_calrissian/04-spool-tags/README.md).
+  [spool tags](overlays/mods/rando_calrissian/04-spool-tags/README.md),
+  [AP2 purifier](overlays/mods/rando_calrissian/06-ap2-purifier/README.md).
 - [Module README](overlays/mods/rando_calrissian/01-virtual-toolheads/README.md)
   and [changelog](overlays/mods/rando_calrissian/01-virtual-toolheads/CHANGELOG.md).
 
