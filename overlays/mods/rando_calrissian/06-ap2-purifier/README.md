@@ -5,8 +5,9 @@ Fluidd. Needs the [ESP32 bridge](https://github.com/rando-calrissian/xtool-ap2-b
 which holds the Bluetooth connection to the AP2. Unofficial, not made or supported by
 xTool.
 
-Status: new. The Fluidd slider works on a real printer. Following a print is covered by
-the tests below but has not been confirmed on a printer yet.
+Status: new. On a real printer it has followed a PLA print, with the run-on after it was
+cancelled, and the Fluidd slider works. The ABS and ASA level and heating outside a print
+have only been checked by the tests below.
 
 **Firmware Config > Integrations > AP2 Purifier**, off by default. It asks for the
 bridge's address and restarts Klipper. Give the bridge a fixed address on your router.
