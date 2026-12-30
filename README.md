@@ -60,6 +60,8 @@ https://github.com/user-attachments/assets/0ed7b97a-0e90-4c6b-a351-3a68e8021351
 - **Selective calibration.** Calibrate only the toolheads that need it, with
   separate switches for offset, PID and Dynamic Flow. Each is on by default
   when a selected toolhead lacks it.
+- **Calibration on the touchscreen.** The printer's own screen shows what a
+  calibration is doing, and has *Continue* and *Stop* where it waits for you.
 - **PID tunings per toolhead and temperature**, kept across nozzle changes
   (shown as stale until recalibrated).
 - **Dynamic Flow (K) per toolhead and filament**, using the stock flow
@@ -161,7 +163,7 @@ including reverting to stock, are in [docs/install.md](docs/install.md).
 - While it doesn't actively change the default firmware, there are cases where
   it blocks certain actions to allow for single tool calibration or hot swap
   of USB cables.  These will result in on-screen errors that are benign.
-- Developed and tested on the author's U1. The module has 522 automated tests
+- Developed and tested on the author's U1. The module has 590 automated tests
   and the card 87. The newest features have had the least time on a real
   printer, so please report anything odd.
 - Only Fluidd gets the dashboard card. Mainsail and other interfaces use the

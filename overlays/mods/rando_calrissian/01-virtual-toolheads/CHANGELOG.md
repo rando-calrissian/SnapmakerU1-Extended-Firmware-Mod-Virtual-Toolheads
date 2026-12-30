@@ -4,7 +4,7 @@ Release versions of the virtual toolheads mod (`VERSION` in
 `virtual_toolheads.py`). The store file has its own `schema_version`, which
 only changes when the file format does.
 
-## [Unreleased]
+## [0.9]
 
 - **The calibration shows on the touchscreen.** A popup says what the printer is
   doing, and where the wizard waits for you (wipe the nozzle, remove the build

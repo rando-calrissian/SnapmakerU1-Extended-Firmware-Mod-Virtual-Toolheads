@@ -2932,15 +2932,15 @@ class SidesAndVersionTests(unittest.TestCase):
         data = json.load(open(self.store_path))
         self.assertEqual(data["schema_version"], vt.SCHEMA_VERSION)
         self.assertEqual(data["mod_version"], vt.VERSION)
-        self.assertEqual(vt.VERSION, "0.8")
+        self.assertEqual(vt.VERSION, "0.9")
         out = p.gcode.run("VT_STATUS").out[0].split("\n")
-        self.assertEqual(out[0], "Virtual toolheads v0.8")
+        self.assertEqual(out[0], "Virtual toolheads v0.9")
         self.assertEqual(out[1], "Slot 0 (Left Slot): LA 0.4mm "
                                  "standard/stainless  calibrated  no PID tuning")
         self.assertTrue(out[2].startswith("Slot 1 (Right Slot): RA 0.4mm"))
         st = mod.get_status()
         json.dumps(st)
-        self.assertEqual(st["version"], "0.8")
+        self.assertEqual(st["version"], "0.9")
         self.assertEqual(st["toolheads"]["LA"]["side"], "left")
         self.assertEqual(st["toolheads"]["RC"]["side"], "right")
 
@@ -2949,8 +2949,8 @@ class SidesAndVersionTests(unittest.TestCase):
         with open(self.store_path, "w") as f:
             f.write("{bad")
         p, exts, mod = self.boot()
-        self.assertIn("v0.8 unavailable", p.gcode.run("VT_STATUS").out[0])
-        self.assertEqual(mod.get_status()["version"], "0.8")
+        self.assertIn("v0.9 unavailable", p.gcode.run("VT_STATUS").out[0])
+        self.assertEqual(mod.get_status()["version"], "0.9")
 
     def test_version_matches_the_changelog(self):
         changelog = os.path.join(HERE, "..", "CHANGELOG.md")
@@ -3058,7 +3058,7 @@ class SidesAndVersionTests(unittest.TestCase):
         p.gcode.take_prompt()
         p.gcode.run_line("VT_UI")
         text = "\n".join(p.gcode.take_prompt())
-        self.assertIn("Virtual toolheads v0.8", text)
+        self.assertIn("Virtual toolheads v0.9", text)
         self.assertIn("T0: LA 0.4mm standard/stainless", text)
         self.assertIn("Spare: LB [Left Slot]", text)   # spares still show their side
 

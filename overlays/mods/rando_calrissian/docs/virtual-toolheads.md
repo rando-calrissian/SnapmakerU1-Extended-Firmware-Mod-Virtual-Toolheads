@@ -169,6 +169,9 @@ it or press Esc. The wizard therefore treats its screens in two ways:
   forms, results) are closed normally when dismissed.
 
 **On the touchscreen.** The printer's own screen shows a popup for each step.
+
+<img src="images/touchscreen_wipe_nozzle.png" width="360" alt="Touchscreen popup: wipe the nozzle of T0"> <img src="images/touchscreen_remove_plate.png" width="360" alt="Touchscreen popup: remove the build plate">
+
 Where the wizard waits for you, the popup has *Continue* (the same as *Done*,
 *Continue* or *Retry* in Fluidd) and *Stop*, which asks if you are sure and then
 cancels the calibration. You

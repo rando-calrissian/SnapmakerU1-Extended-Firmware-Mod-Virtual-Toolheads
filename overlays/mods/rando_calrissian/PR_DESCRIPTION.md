@@ -1,6 +1,6 @@
 # Add virtual toolheads (calibration follows the toolhead, not the slot)
 
-Version 0.8 of the mod (see `CHANGELOG.md`).
+Version 0.9 of the mod (see `CHANGELOG.md`).
 
 ## Summary
 

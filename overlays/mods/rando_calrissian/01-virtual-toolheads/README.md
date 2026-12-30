@@ -6,7 +6,7 @@ with the toolhead instead of with the slot it is plugged into. The four slots
 in them, so toolheads can be swapped between slots, or kept on the shelf, and
 only the toolheads that actually need it are recalibrated.
 
-Version 0.8 (history in `CHANGELOG.md`). User documentation: [`docs/virtual-toolheads.md`](../docs/virtual-toolheads.md).
+Version 0.9 (history in `CHANGELOG.md`). User documentation: [`docs/virtual-toolheads.md`](../docs/virtual-toolheads.md).
 
 ## Contents
 
@@ -52,7 +52,7 @@ format, reflecting the toolheads currently loaded.
   layout that breaks this; the layout dialog only offers toolheads that fit the
   slot. Default labels are the side prefix plus a letter counted per side
   (`LA`, `LB`, `RA`, `RB`, ...).
-* **Versions.** `VERSION` ("0.8") is the release of the mod as a whole and is
+* **Versions.** `VERSION` ("0.9") is the release of the mod as a whole and is
   stamped into the store as `mod_version`; `SCHEMA_VERSION` (8) is the file
   format. A schema 2 to 7 file is upgraded on first start: the original is kept
   once as `virtual_toolheads.json.v<old>`.

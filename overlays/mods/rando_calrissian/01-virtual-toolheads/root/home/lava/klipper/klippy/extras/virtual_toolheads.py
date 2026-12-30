@@ -45,7 +45,7 @@ except ImportError:          # run outside Klipper (tests)
 
 # Release version of this mod as a whole (see CHANGELOG.md). The store has its
 # own SCHEMA_VERSION, which only changes when the file format does.
-VERSION = "0.8"
+VERSION = "0.9"
 SCHEMA_VERSION = 8
 MCU_NAME_FMT = "mcu e%d"     # [mcu e0] .. [mcu e3] of the toolheads
 SYSFS_TTY = "/sys/class/tty"
