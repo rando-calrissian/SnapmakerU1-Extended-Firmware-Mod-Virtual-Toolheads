@@ -15,6 +15,9 @@ only changes when the file format does.
   Where the wizard waits for you, a picture shows what to do, and when a step
   fails the popup says why.
   `touchscreen_popups: False` turns this off.
+- **Same button order in Fluidd as on the touchscreen.** In the calibration
+  dialogs *Abort calibration* is now on the left and *Done*, *Continue* or *Retry*
+  on the right.
 - **Restart from the touchscreen after a swap.** Unplugging a toolhead now shows a
   popup whose *Continue* restarts the firmware, instead of the stock error. A
   message after the restart says that all toolheads are connected.

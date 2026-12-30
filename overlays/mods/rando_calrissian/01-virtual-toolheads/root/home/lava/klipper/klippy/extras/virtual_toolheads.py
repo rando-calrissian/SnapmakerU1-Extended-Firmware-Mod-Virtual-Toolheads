@@ -5705,8 +5705,8 @@ class Calibrator:
     def _error_prompt(self, title, message, retry):
         p = Prompt(title, sticky=True)
         p.text(message)
-        p.buttons([("Retry", retry, "primary"),
-                   ("Abort calibration", cal_cmd("abort"), "error")])
+        p.buttons([("Abort calibration", cal_cmd("abort"), "error"),
+                   ("Retry", retry, "primary")])
         self.vt._show(p)
 
     def _guard(self, title, retry, fn):
@@ -6133,11 +6133,11 @@ class Calibrator:
                 p = Prompt("PID calibration of T%d failed" % slot, sticky=True)
                 p.text(friendly_error(e))
                 args = self._plan_cmd_args(plan)
-                p.buttons([("Retry", cal_cmd("pid", sel=csv, i=j, **args),
-                            "primary"),
+                p.buttons([("Abort calibration", cal_cmd("abort"), "error"),
                            ("Skip PID", cal_cmd("begin", sel=csv, stage="pid",
                                                 **args), "secondary"),
-                           ("Abort calibration", cal_cmd("abort"), "error")])
+                           ("Retry", cal_cmd("pid", sel=csv, i=j, **args),
+                            "primary")])
                 self.vt._show(p)
                 return
             self._heater_off(slot)
@@ -6254,12 +6254,12 @@ class Calibrator:
                 p = Prompt("Dynamic Flow calibration of T%d failed" % slot, sticky=True)
                 p.text(friendly_error(e))
                 args = self._plan_cmd_args(plan)
-                p.buttons([("Retry", cal_cmd("flow", sel=csv, i=j, **args),
-                            "primary"),
+                p.buttons([("Abort calibration", cal_cmd("abort"), "error"),
                            ("Skip flow", cal_cmd("begin", sel=csv,
                                                  stage="flow", **args),
                             "secondary"),
-                           ("Abort calibration", cal_cmd("abort"), "error")])
+                           ("Retry", cal_cmd("flow", sel=csv, i=j, **args),
+                            "primary")])
                 self.vt._show(p)
                 return
             self._heater_off(slot)
@@ -6387,8 +6387,8 @@ class Calibrator:
         p.text("The toolhead is at the front and the nozzle is hot. "
                "Carefully remove any filament residue from the tip, "
                "then press Done.")
-        p.buttons([("Done", cal_cmd("cool", sel=csv, i=i), "primary"),
-                   ("Abort calibration", cal_cmd("abort"), "error")])
+        p.buttons([("Abort calibration", cal_cmd("abort"), "error"),
+                   ("Done", cal_cmd("cool", sel=csv, i=i), "primary")])
         self.vt._show(p)
 
     def page_cool(self, gcmd):
@@ -6417,8 +6417,8 @@ class Calibrator:
                + "Remove the build plate from the bed "
                "so the probe can reach the calibration fixture, then press "
                "Continue.")
-        p.buttons([("Continue", cal_cmd("detect", sel=csv), "primary"),
-                   ("Abort calibration", cal_cmd("abort"), "error")])
+        p.buttons([("Abort calibration", cal_cmd("abort"), "error"),
+                   ("Continue", cal_cmd("detect", sel=csv), "primary")])
         self.vt._show(p)
 
     def _lower_bed(self, sel, i):

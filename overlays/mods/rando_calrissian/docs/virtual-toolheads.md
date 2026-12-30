@@ -156,7 +156,7 @@ protection ends about 20 seconds after the wizard finishes.
 it or press Esc. The wizard therefore treats its screens in two ways:
 
 - *Waiting for you* (wipe the nozzle, remove the build plate, and the
-  Retry / Skip / Abort dialogs after a failure): if one is dismissed it is shown
+  Abort / Skip / Retry dialogs after a failure): if one is dismissed it is shown
   again at once. Use its buttons, in particular *Abort calibration*, to leave.
   This relies on Klipper being idle while the wizard waits for you, which it is.
 - *Working* (heating, cooling, PID, flow, probing, unloading): these screens have

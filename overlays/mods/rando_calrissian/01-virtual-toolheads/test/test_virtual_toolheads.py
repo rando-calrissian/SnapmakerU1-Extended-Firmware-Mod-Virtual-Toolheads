@@ -3831,7 +3831,7 @@ class PidWizardTests(unittest.TestCase):
         text = "\n".join(lines)
         self.assertIn("PID calibration of T1 failed", text)
         self.assertEqual(self.labels(lines)[:3],
-                         ["Retry", "Skip PID", "Abort calibration"])
+                         ["Abort calibration", "Skip PID", "Retry"])
         self.assertEqual(self.stock.calls, [])          # probing has not begun
         self.assertEqual(self.pstock.heaters.set_calls[-1][1], 0.)
         lines = self.click(self.button(lines, "Retry"))
@@ -4878,7 +4878,7 @@ class WizardStagesTests(unittest.TestCase):
         lines = self.click("VT_CAL PAGE=prep SEL=1 OFS=0 PID=0 FLOW=1")
         self.assertIn("Dynamic Flow calibration of T1 failed", "\n".join(lines))
         self.assertEqual(self.labels(lines)[-3:],
-                         ["Retry", "Skip flow", "Abort calibration"])
+                         ["Abort calibration", "Skip flow", "Retry"])
         self.assertNotIn("FLOW_CALIBRATE", self.order)
 
     def test_flow_load_that_does_not_take_is_a_failure(self):
@@ -4976,7 +4976,7 @@ class WizardStagesTests(unittest.TestCase):
         lines = self.click("VT_CAL PAGE=prep SEL=1,2 OFS=0 PID=0 FLOW=1")
         self.assertIn("Dynamic Flow calibration of T1 failed", "\n".join(lines))
         self.assertEqual(self.labels(lines)[:3],
-                         ["Retry", "Skip flow", "Abort calibration"])
+                         ["Abort calibration", "Skip flow", "Retry"])
         self.assertEqual(self.pstock.heaters.set_calls[-1][1], 0.)
         lines = self.click(self.button(lines, "Retry"))
         self.assertEqual(self.order, ["T1", "FLOW_CALIBRATE", "T1",
