@@ -19,14 +19,22 @@
     return any ? out.toUpperCase() : '';
   }
   /* A tag is worth a prompt when it is on a head, is not an official
-   * Snapmaker tag, and SpoolLink has not tied it to a spool. */
-  function needsPrompt(ch, info, ptc, printing) {
+   * Snapmaker tag, and SpoolLink has not tied it to a spool. `stale` is true
+   * when the head still has a spool but the tag on it belongs to none. */
+  function needsPrompt(ch, info, ptc, printing, stale) {
     if (printing) return false;
     var i = info && info[ch];
     if (!i || !uidHex(i.CARD_UID)) return false;
     if (i.OFFICIAL) return false;
     var ids = (ptc && ptc.filament_spool_id) || [];
-    return !(ids[ch] > 0);
+    return !(ids[ch] > 0) || !!stale;
+  }
+  /* Whether a Spoolman spool lists this tag, in either of SpoolLink's stores. */
+  function tagLinked(spools, uid) {
+    return (spools || []).some(function (s) {
+      return unquote((s.extra && s.extra.card_uids) || '').toUpperCase().split(',').some(function (u) { return u.trim() === uid; }) ||
+        (s.tags || []).some(function (t) { return String((t && t.uid) || '').toUpperCase() === uid; });
+    });
   }
   /* RFID_REWRITE raises a request by bumping `stamp` and setting `slot`
    * (1..4). Returns the channel to offer, or -1 when nothing new was asked.
@@ -298,7 +306,7 @@
   var api = { aceSlots: aceSlots, aceLabel: aceLabel, aceWriteCommand: aceWriteCommand, cardUidsPatch: cardUidsPatch, aceBinding: aceBinding,
     aceTableId: aceTableId, aceBindCommand: aceBindCommand, aceTagHasData: aceTagHasData, rewriteRequest: rewriteRequest, catalogSearch: catalogSearch, filamentBodyFromExternal: filamentBodyFromExternal, filamentLabel: filamentLabel,
     externalLabel: externalLabel, findByExternalId: findByExternalId, unwrap: unwrap, densityFor: densityFor, findVendor: findVendor, findFilament: findFilament,
-    filamentBody: filamentBody, formProblem: formProblem, uidHex: uidHex, needsPrompt: needsPrompt, tagHasData: tagHasData, spoolLabel: spoolLabel,
+    filamentBody: filamentBody, formProblem: formProblem, uidHex: uidHex, needsPrompt: needsPrompt, tagLinked: tagLinked, tagHasData: tagHasData, spoolLabel: spoolLabel,
     filterSpools: filterSpools, writeCommand: writeCommand, linkCommand: linkCommand, spoolColor: spoolColor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.document) return;
@@ -308,12 +316,14 @@
   /* ---------- state ---------- */
   var FORCE_WAIT_MS = 20000;           /* how long RFID_REWRITE waits for the tag to be read */
   var PROMPT_DELAY_MS = 4000;          /* SpoolLink needs a moment to match a tag */
+  var LOOKUP_RETRY_MS = 30000;         /* after Spoolman did not answer */
   var DISMISS_KEY = 'st-dismissed';
   var OFF_KEY = 'st-prompts-off';
   var S = {
     ready: false, hasWriter: false, hasLink: false, spoolman: false,
     info: [], ptc: null, printing: false,
     seen: {},                 /* channel -> { uid, since } while it qualifies */
+    links: {},                /* channel -> { key, since, state } for a tag on a head that has a spool */
     open: null,               /* { ch, uid, spools, q, sel, busy, msg, err, confirm, form, vendors } */
     note: '',
     rw: { stamp: null, slot: 0 }, force: null,   /* RFID_REWRITE: last stamp seen; { ch, until } while waiting */
@@ -426,17 +436,34 @@
     if (Date.now() > f.until) { S.force = null; S.notice = 'No tag was read on head ' + (f.ch + 1) + '. Check the spool and try again.'; }
     return null;
   }
+  /* The printer keeps the old spool on a head when it reads a tag it does not
+   * know. Ask Spoolman once per read whether the tag belongs to any spool. */
+  function staleSpool(ch) {
+    var i = S.info[ch], uid = i && uidHex(i.CARD_UID), id = ((S.ptc && S.ptc.filament_spool_id) || [])[ch];
+    if (!uid || i.OFFICIAL || !(id > 0) || S.printing || S.open) { if (!S.open) delete S.links[ch]; return false; }
+    var key = uid + '/' + id + '/' + i.CARD_EVENT_TIME, l = S.links[ch], now = Date.now();
+    if (!l || l.key !== key) l = S.links[ch] = { key: key, since: now, state: 'wait' };
+    if (l.state === 'wait' && now - l.since >= PROMPT_DELAY_MS) {
+      l.state = 'busy';
+      proxy('GET', '/v1/spool', null, 'limit=1000').then(function (list) {
+        if (!Array.isArray(list)) throw new Error('unexpected answer');
+        l.state = tagLinked(list, uid) ? 'linked' : 'stale';
+      }).catch(function () { l.state = 'wait'; l.since = Date.now() + LOOKUP_RETRY_MS; }).then(tick);
+    }
+    return l.state === 'stale';
+  }
   function pendingTag() {
     var forced = forcedTag();
     if (forced) return forced;
     if (!S.ready || !S.spoolman || promptsOff()) return null;
     var now = Date.now(), off = dismissed(), found = null;
     for (var ch = 0; ch < 4; ch++) {
-      if (!S.hasLink || !needsPrompt(ch, S.info, S.ptc, S.printing)) { delete S.seen[ch]; continue; }
+      var stale = S.hasLink && staleSpool(ch);
+      if (!S.hasLink || !needsPrompt(ch, S.info, S.ptc, S.printing, stale)) { delete S.seen[ch]; continue; }
       var uid = uidHex(S.info[ch].CARD_UID);
       if (!S.seen[ch] || S.seen[ch].uid !== uid) S.seen[ch] = { uid: uid, since: now };
       if (off.indexOf(uid) >= 0) continue;
-      if (now - S.seen[ch].since >= PROMPT_DELAY_MS && !found) found = { ch: ch, uid: uid };
+      if ((stale || now - S.seen[ch].since >= PROMPT_DELAY_MS) && !found) found = { ch: ch, uid: uid, old: stale ? S.ptc.filament_spool_id[ch] : 0 };
     }
     if (!found && S.aceOn && !S.printing) {
       var live = {};
@@ -454,7 +481,8 @@
     render();
     clearTimeout(timer);
     /* a tag that has not waited long enough yet needs another look */
-    if (S.ready && (S.force || Object.keys(S.seen).length)) timer = setTimeout(tick, 1000);
+    var waiting = Object.keys(S.links).some(function (k) { return S.links[k].state === 'wait'; });
+    if (S.ready && (S.force || waiting || Object.keys(S.seen).length)) timer = setTimeout(tick, 1000);
   }
 
   /* ---------- actions ---------- */
@@ -553,6 +581,7 @@
       o.msg = 'Linking to spool #' + spool.id + '...'; render();
       return script(linkCommand(ch, spool.id));
     }).then(function () {
+      delete S.links[ch];
       o.busy = false; o.done = true; o.msg = (write ? 'Tag written and linked to ' : 'Linked to ') + spoolLabel(spool) + '.'; render();
       setTimeout(function () { if (S.open === o) closeDialog(); }, 3500);
     }).catch(function (e) {
@@ -684,7 +713,8 @@
   }
   function banner(tag) {
     var b = el('div', 'st-banner');
-    b.appendChild(el('span', null, 'The tag ' + (tag.ace ? 'in ' + aceLabel(tag.ace.idx, tag.ace.slot) : 'on head ' + (tag.ch + 1)) + ' is not linked to a Spoolman spool.'));
+    b.appendChild(el('span', null, 'The tag ' + (tag.ace ? 'in ' + aceLabel(tag.ace.idx, tag.ace.slot) : 'on head ' + (tag.ch + 1)) + ' is not linked to a Spoolman spool.' +
+      (tag.old ? ' The printer still has spool #' + tag.old + ' on this head.' : '')));
     b.appendChild(button('Choose spool', 'st-primary', function () { openDialog(tag); }));
     b.appendChild(button('Not now', '', function () { dismiss(tag.uid); render(); }));
     b.appendChild(button('Stop asking', '', function () { lsSet(OFF_KEY, '1'); render(); }));

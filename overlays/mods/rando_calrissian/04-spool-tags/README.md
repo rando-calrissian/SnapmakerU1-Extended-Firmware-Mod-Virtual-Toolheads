@@ -48,6 +48,14 @@ This overlay (`04-spool-tags`) holds everything:
    spool. If it is in neither, enter it by hand. The new spool is selected for
    writing.
 
+**After a spool swap.** The printer keeps the old spool on a head when it reads a tag
+it does not know. The prompt appears then too and names the spool that is still on
+the head: when a head has a spool, the card asks Spoolman after each read whether any
+spool lists the tag.
+
+**With multiACE.** In `spoollink` mode multiACE 2.00 puts the old spool back on a
+feeder head right after an unload.
+
 **Scan a tag again.** The firmware reads a tag once, when the filament is
 inserted. `RFID_SCAN SLOT=1` (1 to 4; leave `SLOT` out for all four) reads it
 again, at any time except during a print. It is a macro, so it also shows in

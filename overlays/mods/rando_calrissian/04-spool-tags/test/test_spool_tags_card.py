@@ -48,6 +48,19 @@ class Helpers(unittest.TestCase):
         self.assertFalse(run(2))           # official Snapmaker tag
         self.assertFalse(run(3))           # already linked to spool 12
         self.assertFalse(run(0, "true"))   # never while printing
+        stale = lambda ch, printing="false": js("a.needsPrompt(%d,%s,%s,%s,true)" % (
+            ch, json.dumps(info), json.dumps(ptc), printing))
+        self.assertTrue(stale(3))          # a spool is on the head, but the tag belongs to none
+        self.assertFalse(stale(1))
+        self.assertFalse(stale(2))
+        self.assertFalse(stale(3, "true"))
+
+    def test_tag_linked(self):
+        linked = lambda spools, uid="04B6B92BCE2A81": js("a.tagLinked(%s,'%s')" % (json.dumps(spools), uid))
+        self.assertTrue(linked([{"extra": {"card_uids": '"04AA, 04b6b92bce2a81"'}}]))
+        self.assertTrue(linked([{"id": 1}, {"tags": [{"uid": "04b6b92bce2a81"}]}]))
+        self.assertFalse(linked([{"extra": {"card_uids": '"04B6B92BCE2A8"'}, "tags": []}, {"extra": None}]))
+        self.assertFalse(linked([]))
 
     def test_write_command(self):
         cmd = js("a.writeCommand(1,%s,'04A1B2C3',false)" % json.dumps(SPOOL))
