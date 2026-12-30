@@ -125,8 +125,9 @@ checksum before flashing.
 
 The easiest way is the Extended Firmware web interface:
 
-1. Download `U1_virtual_toolheads.bin` from the [Releases](../../releases) page
-   and check it against the published SHA-256.
+1. Download the `.bin` file you want from the [Releases](../../releases) page (see
+   [Download](#download) for the difference) and check it against the published
+   SHA-256.
 2. Open `http://[your_snapmaker_u1]/firmware-config/` in a browser (use the
    printer's IP address or hostname).
 3. In **Firmware Upgrade**, use **Upload File**: select or drag in the `.bin`
