@@ -111,7 +111,13 @@ https://makerworld.com/en/models/3233313-snapmaker-u1-quick-change-self-locking-
 
 ## Download
 
-Pre-built images are on the [Releases](../../releases) page. Each release lists
+Pre-built images are on the [Releases](../../releases) page. The one with
+`multiace` in its name adds upstream's experimental
+[multiACE integration](docs/multiace.md) for the Anycubic ACE; take the other one if
+you do not use it. Before you change from the multiACE image to the other one, turn
+multiACE off in Firmware Config, or Klipper will not start.
+
+Each release lists
 the upstream commit it was built from and a SHA-256 checksum. Check the
 checksum before flashing.
 
@@ -192,6 +198,9 @@ the profile:
 ```bash
 ./dev.sh make build PROFILE=extended-rando_calrissian OUTPUT_FILE=firmware/U1_virtual_toolheads.bin
 ```
+
+Add `-multiace` to the profile for the image with upstream's
+[multiACE integration](docs/multiace.md).
 
 The module tests run with `python3 test/test_virtual_toolheads.py` from the
 `01-virtual-toolheads` folder; the card tests (`test/test_card.py`) need Playwright and Chromium.
