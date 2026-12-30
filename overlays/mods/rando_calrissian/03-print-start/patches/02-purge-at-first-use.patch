@@ -1,0 +1,89 @@
+--- rootfs.original/home/lava/klipper/klippy/extras/print_stats.py
++++ rootfs/home/lava/klipper/klippy/extras/print_stats.py
+@@ -4,7 +4,7 @@
+ #
+ # This file may be distributed under the terms of the GNU GPLv3 license.
+ 
+-import logging, copy, os
++import contextlib, logging, copy, os
+ 
+ LOGICAL_EXTRUDER_NUM = 32
+ PHYSICAL_EXTRUDER_NUM = 4
+@@ -36,6 +36,7 @@
+         self.max_logical_extruder_num = LOGICAL_EXTRUDER_NUM
+         self.max_physical_extruder_num = PHYSICAL_EXTRUDER_NUM
+         self.exception_details = {}
++        self.loaded_at_start = range(PHYSICAL_EXTRUDER_NUM)
+ 
+         self.reset(reprint=True)
+         # Register commands
+@@ -113,6 +114,7 @@
+                 self.filament_used = print_file_env.get("filament_used")
+ 
+         if self.print_start_time is None:
++            self.loaded_at_start = self._loaded_extruders()
+             # self.print_start_time = curtime
+             if print_file_env is not None and print_file_env.get("total_duration"):
+                 if layer_info is not None and layer_info.get("current_layer") is not None and layer_info.get("total_layer") is not None:
+@@ -204,6 +206,34 @@
+             info_layer = {'current_layer': self.info_current_layer, 'total_layer': self.info_total_layer}
+             virtual_sdcard.record_pl_print_layer_info(info_layer)
+ 
++    def _loaded_extruders(self):
++        states = {}
++        for _, feed in self.printer.lookup_objects('filament_feed'):
++            states.update(feed.get_status())
++        return [i for i in range(self.max_physical_extruder_num)
++                if states.get(f'extruder{i}', {}).get('channel_state') == 'load_finish']
++
++    @contextlib.contextmanager
++    def _outside_skipped_object(self):
++        # exclude_object drops all moves inside a skipped object, also a purge.
++        # Its offset is the way that the file has moved since then.
++        exclude = self.printer.lookup_object('exclude_object', None)
++        if exclude is None or exclude.current_object not in exclude.excluded_objects:
++            yield
++            return
++        skipped = exclude.current_object, exclude.in_excluded_region
++        offset = exclude._get_extrusion_offsets()
++        xyz = offset[:3]
++        exclude.current_object, exclude.in_excluded_region = None, False
++        offset[:3] = [0., 0., 0.]
++        self.gcode_move.reset_last_position()
++        try:
++            yield
++        finally:
++            exclude.current_object, exclude.in_excluded_region = skipped
++            offset[:3] = xyz
++            self.gcode_move.reset_last_position()
++
+     def cmd_SM_PRINT_PREEXTRUDE_FILAMENT(self, gcmd):
+         index = gcmd.get_int("INDEX", None)
+         force = gcmd.get_int("FORCE", False)
+@@ -227,6 +257,10 @@
+                 return
+             if print_task_config_status['extruders_used'][extruder] == False:
+                 return
++            if extruder not in self.loaded_at_start and extruder in self._loaded_extruders():
++                logging.info("[print_stats] no purge for extruder %d: loading it has just purged it", extruder)
++                self._note_preextruded(index)
++                return
+ 
+         toolhead = self.printer.lookup_object("toolhead")
+         toolhead.wait_moves()
+@@ -243,10 +277,13 @@
+             except:
+                 logging.error("[print_stats] get extruder target temp failed")
+                 temp = 220
+-            self.gcode.run_script_from_command("INNER_PREEXTRUDE_FILAMENT SOFT=%d TEMP=%f %s\n" % (is_soft, temp, rawparams))
+-        else:
++            rawparams = "TEMP=%f %s" % (temp, rawparams)
++        with self._outside_skipped_object():
+             self.gcode.run_script_from_command("INNER_PREEXTRUDE_FILAMENT SOFT=%d %s\n" % (is_soft, rawparams))
+         toolhead.wait_moves()
++        self._note_preextruded(index)
++
++    def _note_preextruded(self, index):
+         self._config['print_job']['preextrude_filament'][index] = True
+         if not self.printer.update_snapmaker_config_file(self._config_path,
+                 self._config, PRINT_STATS_DEFAULT_CONFIG):

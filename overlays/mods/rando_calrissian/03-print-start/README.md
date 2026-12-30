@@ -45,12 +45,23 @@ What else follows from the list being filled:
 A setting that is off replaces its command with one that does nothing, by a file
 in `extended/klipper/`.
 
+`patches/02-purge-at-first-use.patch` changes two things about the purge:
+
+- A toolhead that this print has loaded is not purged again at its first use.
+  Loading already purges 80 mm.
+- The purge also works when the first use comes inside a part that you skipped. The
+  stock firmware drops all moves there, and marked the toolhead as purged anyway.
+
 With the purge off, the nozzle is also not heated for it. OrcaSlicer's start
 G-code (2.5 and later) goes to print temperature for the purge and cools down again
 before it homes Z, about a minute at 220 °C. `print_start_no_purge.py` lowers those
 `M104` and `M109` lines to 140 °C. It only changes lines of the file before the
 first `G28 Z`, never raises a temperature, and leaves a file alone that has its own
 extrusion moves there.
+
+To keep the purge and still start sooner, there is an
+[accelerated start G-code](https://github.com/rando-calrissian/SnapmakerU1-OrcaSlicer-Accelerated-Start)
+for OrcaSlicer. It works without this overlay.
 
 ## Tests
 
